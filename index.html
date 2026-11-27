@@ -1,0 +1,287 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>電梯速度參數計算</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+TC:wght@400;500;700&display=swap">
+<style>
+/* Layout: 單欄手機優先。頂部判定條 → 控制器設定值 → 速度曲線 → 輸入參數(分組) → 公式檢查 */
+:root{
+  --bg:#eceff1; --surface:#ffffff; --fg:#13202b; --muted:#566573; --line:#d5dbe0;
+  --accent:#0a6a85; --accent-soft:#dcedf2;
+  --ok:#17794a; --ok-bg:#dff3e8; --warn:#8a5a00; --warn-bg:#fbefcf; --bad:#b3261e; --bad-bg:#fadcd9;
+  --font:"IBM Plex Sans TC",system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f171d; --surface:#18232b; --fg:#e6edf1; --muted:#9db0bd; --line:#2b3a45;
+  --accent:#5cc3de; --accent-soft:#18323c;
+  --ok:#5fd394; --ok-bg:#15332444; --warn:#f0c15a; --warn-bg:#3a2d0f; --bad:#ff8f86; --bad-bg:#3d1a18; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f171d; --surface:#18232b; --fg:#e6edf1; --muted:#9db0bd; --line:#2b3a45;
+  --accent:#5cc3de; --accent-soft:#18323c;
+  --ok:#5fd394; --ok-bg:#15332444; --warn:#f0c15a; --warn-bg:#3a2d0f; --bad:#ff8f86; --bad-bg:#3d1a18; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:15px;line-height:1.5;
+  padding-block:0 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+h1{font-size:19px;margin:18px 0 0;font-weight:700;text-wrap:balance}
+.sub{color:var(--muted);font-size:13px;margin:0}
+section{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+h2{font-size:12px;letter-spacing:.08em;color:var(--muted);margin:0 0 10px;font-weight:700;text-transform:uppercase}
+.verdict{display:flex;flex-direction:column;gap:8px}
+.badge{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:8px;font-weight:500}
+.badge b{font-weight:700}
+.badge small{display:block;font-weight:400;opacity:.9;font-size:13px}
+.badge.ok{background:var(--ok-bg);color:var(--ok)}
+.badge.warn{background:var(--warn-bg);color:var(--warn)}
+.badge.bad{background:var(--bad-bg);color:var(--bad)}
+.dot{flex:none;width:10px;height:10px;border-radius:50%;background:currentColor;margin-top:7px}
+.res{display:flex;flex-direction:column}
+.row{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0;padding-top:0}
+.row .n{font-weight:500}
+.row .d{grid-column:1;color:var(--muted);font-size:12.5px}
+.row .v{grid-row:1/3;grid-column:2;text-align:right;font-family:var(--mono);font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;align-self:center}
+.row .v small{font-size:12px;color:var(--muted);font-weight:400;margin-left:3px}
+.row.hl .v{color:var(--accent)}
+.seg{display:flex;background:var(--bg);border-radius:8px;padding:3px;gap:3px;margin-bottom:8px}
+.seg button{flex:1;border:0;background:transparent;color:var(--muted);font:inherit;font-weight:500;padding:8px;border-radius:6px;min-height:40px}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 0 0 1px var(--line)}
+svg{display:block;width:100%;height:auto}
+.ax{stroke:var(--line);stroke-width:1}
+.tx{fill:var(--muted);font-family:var(--mono);font-size:9.5px}
+.curve{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2;stroke-linejoin:round}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--muted);font-size:12.5px;margin-top:6px}
+.grp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grp + h2{margin-top:16px}
+label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted);min-width:0}
+label span.c{font-family:var(--mono);font-size:11px;color:var(--accent)}
+.inp{display:flex;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:0 10px}
+.inp:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+.inp input{flex:1;min-width:0;width:100%;border:0;background:transparent;color:var(--fg);font-family:var(--mono);font-size:18px;font-weight:500;padding:10px 0;min-height:46px;outline:0}
+.inp i{font-style:normal;color:var(--muted);font-size:12px;margin-left:6px}
+label.err .inp{border-color:var(--bad)}
+.btns{display:flex;gap:8px}
+button.act{flex:1;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--fg);font:inherit;font-weight:500}
+button.act.p{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+ul.chk{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;font-size:13.5px}
+ul.chk li{display:grid;grid-template-columns:auto 1fr;gap:8px}
+.mk{font-family:var(--mono);font-weight:700}
+.mk.ok{color:var(--ok)}.mk.warn{color:var(--warn)}.mk.bad{color:var(--bad)}
+.note{font-size:12.5px;color:var(--muted);margin:0}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>電梯雙段速參數計算</h1>
+    <p class="sub">S 曲線四段圓弧 · 高速 / 低速 · 短樓層判定（對應 V6 計算表）</p>
+  </header>
+
+  <section class="verdict" aria-live="polite" id="verdict"></section>
+
+  <section>
+    <h2>控制器設定值</h2>
+    <div class="res" id="results"></div>
+    <div class="btns" style="margin-top:12px"><button class="act p" id="copy">複製結果</button></div>
+  </section>
+
+  <section>
+    <h2>速度曲線（一次加速＋減速）</h2>
+    <div class="seg" role="group" aria-label="曲線速度">
+      <button id="bHi" aria-pressed="true">高速</button>
+      <button id="bLo" aria-pressed="false">低速</button>
+    </div>
+    <div id="chart"></div>
+    <div class="legend" id="legend"></div>
+  </section>
+
+  <section>
+    <h2>速度與時間</h2>
+    <div class="grp">
+      <label>高速 <span class="c">D1-06</span><div class="inp"><input id="hi" inputmode="decimal"><i>m/min</i></div></label>
+      <label>低速 <span class="c">D1-05</span><div class="inp"><input id="lo" inputmode="decimal"><i>m/min</i></div></label>
+      <label>直線加速時間 <span class="c">C1-01</span><div class="inp"><input id="ta" inputmode="decimal"><i>s</i></div></label>
+      <label>直線減速時間 <span class="c">C1-02</span><div class="inp"><input id="td" inputmode="decimal"><i>s</i></div></label>
+    </div>
+    <h2>S 曲線圓弧時間</h2>
+    <div class="grp">
+      <label>加速起始 <span class="c">C2-01</span><div class="inp"><input id="s1" inputmode="decimal"><i>s</i></div></label>
+      <label>加速結束 <span class="c">C2-02</span><div class="inp"><input id="s2" inputmode="decimal"><i>s</i></div></label>
+      <label>減速起始 <span class="c">C2-03</span><div class="inp"><input id="s3" inputmode="decimal"><i>s</i></div></label>
+      <label>減速結束 <span class="c">C2-04</span><div class="inp"><input id="s4" inputmode="decimal"><i>s</i></div></label>
+    </div>
+    <h2>距離</h2>
+    <div class="grp">
+      <label>低速爬行距離（遮板）<div class="inp"><input id="cr" inputmode="decimal"><i>m</i></div></label>
+      <label>最短樓差<div class="inp"><input id="h" inputmode="decimal"><i>m</i></div></label>
+      <label>額外安全餘量<div class="inp"><input id="mg" inputmode="decimal"><i>m</i></div></label>
+    </div>
+    <p class="note" style="margin-top:10px">額外安全餘量預設 0，與 Excel 結果一致。有訊號延遲或打滑時可加上，會加到所有減速與起跑距離。</p>
+    <div class="btns" style="margin-top:12px"><button class="act" id="reset">還原為 V6 預設值</button></div>
+  </section>
+
+  <section>
+    <h2>公式檢查</h2>
+    <ul class="chk" id="checks"></ul>
+  </section>
+</div>
+
+<script>
+const DEF={hi:90,lo:60,ta:2.3,td:1.8,s1:1.2,s2:1.2,s3:1.2,s4:1.2,cr:0.2,h:3.1,mg:0};
+const IDS=Object.keys(DEF);
+const $=id=>document.getElementById(id);
+let mode='hi';
+
+function load(){
+  let s={};
+  try{s=JSON.parse(localStorage.getItem('elev-v6')||'{}')}catch(e){}
+  IDS.forEach(k=>{$(k).value=(typeof s[k]==='number'&&isFinite(s[k]))?s[k]:DEF[k]});
+}
+function save(p){try{localStorage.setItem('elev-v6',JSON.stringify(p))}catch(e){}}
+function read(){
+  const p={},bad=[];
+  IDS.forEach(k=>{
+    const v=parseFloat($(k).value);
+    if(!isFinite(v)||v<0){bad.push(k);p[k]=DEF[k]}else p[k]=v;
+  });
+  return {p,bad};
+}
+
+/* 距離公式：加速到速度 v，圓弧 sa(起始) sb(結束)，加速率維持 V/Tl（與 Excel 第 13~16 項同式） */
+function dist(v,V,Tl,sa,sb){
+  const T=Tl*v/V;                       // 等效直線時間
+  if(v<=0||T<=0) return 0;
+  return v*(T/2+sb/2+(sa*sa-sb*sb)/(24*T));
+}
+function calc(p){
+  const V=p.hi/60,vl=p.lo/60,c=p.cr+p.mg;
+  const r={V,vl};
+  r.accH=dist(V,V,p.ta,p.s1,p.s2);
+  r.decH=dist(V,V,p.td,p.s4,p.s3);
+  r.accL=dist(vl,V,p.ta,p.s1,p.s2);
+  r.decL=dist(vl,V,p.td,p.s4,p.s3);
+  r.d2=r.decH+c;               // 二速減速距離
+  r.d1=r.decL+c;               // 一速減速距離
+  r.dHigh=r.accH+r.decH+c;     // 允許高速的最小距離
+  r.dLow=r.accL+r.decL+c;      // 低速所需最小距離
+  r.highOK=p.h>=r.dHigh;
+  r.lowOK=p.h>=r.dLow;
+  // 低速極限（一元二次）
+  if(r.highOK){r.limit=p.hi;r.limitNote='全樓層可跑高速'}
+  else{
+    const A=(p.ta+p.td)/(2*V),B=(p.s2+p.s3)/2;
+    const K=(V/(24*p.ta))*(p.s1*p.s1-p.s2*p.s2)+(V/(24*p.td))*(p.s4*p.s4-p.s3*p.s3);
+    const disc=B*B-4*A*(K-(p.h-c));
+    if(disc<0||p.h-c<=0){r.limit=NaN;r.limitNote='此樓差無解'}
+    else{r.limit=60*(-B+Math.sqrt(disc))/(2*A);r.limitNote=''}
+  }
+  r.limitPct=isFinite(r.limit)?r.limit/p.hi*100:NaN;
+  // 公式適用範圍：直線段時間不可為負
+  const need=(a,b)=>(a+b)/2;
+  r.minTa=need(p.s1,p.s2); r.minTd=need(p.s3,p.s4);
+  r.okHiRange=p.ta>=r.minTa&&p.td>=r.minTd;
+  r.okLoRange=p.ta*vl/V>=r.minTa&&p.td*vl/V>=r.minTd;
+  r.okLimRange=isFinite(r.limit)&&p.ta*(r.limit/p.hi)>=r.minTa-1e-9&&p.td*(r.limit/p.hi)>=r.minTd-1e-9;
+  return r;
+}
+const f=(x,d=3)=>isFinite(x)?x.toFixed(d):'—';
+
+function render(){
+  const {p,bad}=read();
+  IDS.forEach(k=>$(k).closest('label').classList.toggle('err',bad.includes(k)));
+  save(p);
+  const r=calc(p);
+
+  // 判定
+  const v=[];
+  if(r.highOK) v.push(['ok','最短樓層可跑高速',`最短樓差 ${f(p.h,2)} m ≥ 高速所需 ${f(r.dHigh)} m`]);
+  else v.push(['warn','最短樓層將降速運行',`最短樓差 ${f(p.h,2)} m < 高速所需 ${f(r.dHigh)} m，該層改用低速`]);
+  if(r.highOK) v.push(['ok','低速設定可用',`低速只在短樓層才使用，目前不受限`]);
+  else if(r.lowOK) v.push(['ok',`目前低速 ${f(p.lo,1)} m/min 安全`,`低速所需 ${f(r.dLow)} m ≤ 最短樓差 ${f(p.h,2)} m；上限 ${f(r.limit,1)} m/min`]);
+  else v.push(['bad','危險：低速設定過高',`低速所需 ${f(r.dLow)} m > 最短樓差 ${f(p.h,2)} m，需降到 ${f(r.limit,1)} m/min 以下`]);
+  if(p.lo>=p.hi) v.push(['warn','低速不低於高速','請確認 D1-05 小於 D1-06']);
+  if(bad.length) v.push(['bad','有欄位空白或為負數','已暫用預設值計算，請修正標紅欄位']);
+  $('verdict').innerHTML=v.map(([c,t,s])=>`<div class="badge ${c}"><span class="dot"></span><div><b>${t}</b><small>${s}</small></div></div>`).join('');
+
+  // 結果
+  const rows=[
+    ['二速減速距離','高速運行下，距平層多遠發出減速信號',f(r.d2),'m',0],
+    ['一速減速距離','低速運行下，距平層多遠發出減速信號',f(r.d1),'m',0],
+    ['高速啟動所需距離','樓層距離大於此值才允許跑高速',f(r.dHigh),'m',0],
+    ['低速極限（建議上限）',r.limitNote||'低速設定不可大於此值',f(r.limit,1),'m/min',1],
+    ['D1-05 建議值','相對高速的百分比（高速 = 100%）',f(r.limitPct,1),'%',1],
+    ['目前低速佔比','D1-05 = 低速 ÷ 高速',f(p.lo/p.hi*100,1),'%',0],
+    ['高速加速 / 減速距離','含 S 曲線，不含爬行',`${f(r.accH)} / ${f(r.decH)}`,'m',0],
+    ['低速加速 / 減速距離','加減速率與高速相同',`${f(r.accL)} / ${f(r.decL)}`,'m',0],
+  ];
+  $('results').innerHTML=rows.map(([n,d,val,u,h])=>`<div class="row${h?' hl':''}"><div class="n">${n}</div><div class="d">${d}</div><div class="v">${val}<small>${u}</small></div></div>`).join('');
+  window.__copy=rows.map(([n,,val,u])=>`${n}：${val} ${u}`).join('\n');
+
+  // 檢查
+  const ck=[];
+  ck.push(r.okHiRange?['ok','高速段：C1-01 ≥ (C2-01+C2-02)/2 且 C1-02 ≥ (C2-03+C2-04)/2，圓弧未重疊。']
+    :['bad',`高速段圓弧重疊：C1-01 需 ≥ ${f(r.minTa,2)} s、C1-02 需 ≥ ${f(r.minTd,2)} s，否則距離公式不適用。`]);
+  ck.push(r.okLoRange?['ok','低速段：直線時間按速度比縮小後仍大於圓弧時間，公式適用。']
+    :['warn','低速段已進入圓弧重疊區（速度太低，S 曲線吃掉直線段）。實機是三角形曲線，本公式會高估距離，請以實測為準。']);
+  if(!r.highOK) ck.push(r.okLimRange?['ok','低速極限落在公式適用範圍內。']
+    :['warn','低速極限落在圓弧重疊區，數值僅供參考。']);
+  ck.push(['warn','爬行距離視為額外加上的固定距離，未計入爬行速度。實際若以低速爬行，減速段可更短，此算法偏保守。']);
+  ck.push(['warn','未計入控制器掃描、煞車與接觸器延遲，必要時用「額外安全餘量」補。']);
+  $('checks').innerHTML=ck.map(([c,t])=>`<li><span class="mk ${c}">${c==='ok'?'✓':c==='warn'?'!':'✕'}</span><span>${t}</span></li>`).join('');
+
+  drawChart(p,r);
+}
+
+/* 速度曲線：數值積分加速度 → 速度 */
+function velProfile(v,V,Tl,sa,sb){
+  const a=V/Tl, Tc=v/a-(sa+sb)/2;
+  if(Tc<0) return null;
+  const T=sa+Tc+sb, N=160, out=[];
+  let vel=0,dt=T/2000,t=0,k=0;
+  const acc=t=>t<sa?a*t/sa:(t<sa+Tc?a:Math.max(a*(1-(t-sa-Tc)/sb),0));
+  for(let i=0;i<=2000;i++){
+    if(i%(2000/N)===0) out.push([i*dt,vel]);
+    vel+=acc(i*dt+dt/2)*dt;
+  }
+  out[out.length-1][1]=v;
+  return {pts:out,T};
+}
+function drawChart(p,r){
+  const hi=mode==='hi', v=hi?r.V:r.vl;
+  const up=velProfile(v,r.V,p.ta,p.s1,p.s2), dn=velProfile(v,r.V,p.td,p.s4,p.s3);
+  const el=$('chart');
+  if(!up||!dn||v<=0){el.innerHTML='<p class="note">此速度下圓弧時間大於直線時間，無法繪製。請調整 C1/C2 參數。</p>';$('legend').innerHTML='';return}
+  const cruise=hi?1.0:0.6;
+  const Ttot=up.T+cruise+dn.T;
+  const W=360,H=190,L=34,R=10,T=14,B=26;
+  const ymax=r.V*60*1.08;
+  const X=t=>L+(W-L-R)*t/Ttot, Y=m=>H-B-(H-B-T)*m/ymax;
+  let d=up.pts.map(([t,x])=>[t,x*60]);
+  d.push([up.T+cruise,v*60]);
+  dn.pts.slice().reverse().forEach(([t,x])=>d.push([up.T+cruise+(dn.T-t),x*60]));
+  const path=d.map(([t,m],i)=>(i?'L':'M')+X(t).toFixed(1)+' '+Y(m).toFixed(1)).join('')+`L${X(Ttot).toFixed(1)} ${Y(0)}L${X(0)} ${Y(0)}Z`;
+  const yt=[0,p.lo,p.hi].filter((x,i,a)=>a.indexOf(x)===i);
+  let g='';
+  yt.forEach(m=>{g+=`<line class="ax" x1="${L}" x2="${W-R}" y1="${Y(m)}" y2="${Y(m)}" stroke-dasharray="${m?'3 3':'0'}"/><text class="tx" x="${L-4}" y="${Y(m)+3}" text-anchor="end">${+m.toFixed(1)}</text>`});
+  const xt=[0,up.T,up.T+cruise,Ttot];
+  xt.forEach((t,i)=>{g+=`<text class="tx" x="${X(t)}" y="${H-B+13}" text-anchor="${i==0?'start':i==3?'end':'middle'}">${t.toFixed(1)}</text>`});
+  g+=`<text class="tx" x="${W-R}" y="${H-2}" text-anchor="end">時間 s</text><text class="tx" x="${L}" y="9">m/min</text>`;
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${hi?'高速':'低速'}速度曲線">${g}<path class="curve" d="${path}"/></svg>`;
+  const dd=hi?r.accH+r.decH:r.accL+r.decL;
+  $('legend').innerHTML=`<span>加速 ${up.T.toFixed(2)} s / ${f(hi?r.accH:r.accL)} m</span><span>減速 ${dn.T.toFixed(2)} s / ${f(hi?r.decH:r.decL)} m</span><span>等速段為示意 ${cruise.toFixed(1)} s</span>`;
+}
+
+IDS.forEach(k=>$(k).addEventListener('input',render));
+$('bHi').onclick=()=>{mode='hi';$('bHi').setAttribute('aria-pressed','true');$('bLo').setAttribute('aria-pressed','false');render()};
+$('bLo').onclick=()=>{mode='lo';$('bLo').setAttribute('aria-pressed','true');$('bHi').setAttribute('aria-pressed','false');render()};
+$('reset').onclick=()=>{IDS.forEach(k=>$(k).value=DEF[k]);render()};
+$('copy').onclick=async()=>{
+  const b=$('copy');
+  try{await navigator.clipboard.writeText(window.__copy);b.textContent='已複製'}
+  catch(e){const ta=document.createElement('textarea');ta.value=window.__copy;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');b.textContent='已複製'}catch(_){b.textContent='請手動選取複製'}ta.remove()}
+  setTimeout(()=>b.textContent='複製結果',1500);
+};
+load();render();
+</script>
+
+</body></html>
